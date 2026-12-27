@@ -1,14 +1,41 @@
 name: Render kuota
+
 on:
   workflow_dispatch:
     inputs:
       lebar:
         description: "Lebar video (720 atau 1080)"
         default: "720"
+
 jobs:
-  render:
+  tes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unzip project
+        run: unzip -q -o "$(ls kuota_realistis*.zip | sort -V | tail -1)" -x ".github/*"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Pasang Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+          pip install "bpy==4.5.*"
+      - name: Tes satu frame (lihat lama waktunya di log)
+        run: |
+          time SAMPLES=32 python anim.py 0 0 ${{ inputs.lebar }} 100
+          test -f frames/f0100.jpg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frame-tes
+          path: frames/f0100.jpg
+
+  render:
+    needs: tes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
     strategy:
       fail-fast: false
       matrix:
@@ -16,34 +43,34 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unzip project
-        run: unzip -q -o "$(ls kuota_github*.zip | sort -V | tail -1)" -x ".github/*"
+        run: unzip -q -o "$(ls kuota_realistis*.zip | sort -V | tail -1)" -x ".github/*"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Pasang Blender dan OpenGL
+      - name: Pasang Blender
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg xvfb libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+          sudo apt-get install -y libegl1 libgl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
           pip install "bpy==4.5.*"
       - name: Render
         run: |
-          TOTAL=504
-          START=$(( TOTAL * ${{ matrix.chunk }} / 20 ))
-          END=$(( TOTAL * (${{ matrix.chunk }} + 1) / 20 ))
-          SAMPLES=12 xvfb-run -a python anim.py $START $END ${{ inputs.lebar }}
+          START=$(( 504 * ${{ matrix.chunk }} / 20 ))
+          END=$(( 504 * (${{ matrix.chunk }} + 1) / 20 ))
+          SAMPLES=32 python anim.py $START $END ${{ inputs.lebar }}
           test $(ls frames | wc -l) -eq $(( END - START ))
       - uses: actions/upload-artifact@v7
         with:
           name: frames-${{ matrix.chunk }}
           path: frames/
-          retention-days: 1
+          retention-days: 3
+
   gabung:
     needs: render
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - name: Unzip project
-        run: unzip -q -o "$(ls kuota_github*.zip | sort -V | tail -1)" -x ".github/*"
+        run: unzip -q -o "$(ls kuota_realistis*.zip | sort -V | tail -1)" -x ".github/*"
       - uses: actions/download-artifact@v8
         with:
           pattern: frames-*
