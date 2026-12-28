@@ -1,0 +1,69 @@
+name: Ambil aset Poly Haven
+
+on:
+  workflow_dispatch:
+
+jobs:
+  unduh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Unduh tekstur, model 3D, dan HDRI (CC0)
+        run: |
+          cat > ambil.py <<'PY'
+          import json, os, urllib.request
+          UA = {'User-Agent': 'fatras-shorts-project/1.0'}
+          def get(u):
+              return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=90).read()
+          def save(u, path):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              open(path, 'wb').write(get(u))
+          WANT = {
+              'textures': {'wood_floor': 2, 'fabric': 3, 'plaster': 2, 'tiles': 2, 'wood_table': 1},
+              'models': {'sofa': 2, 'armchair': 1, 'coffee table': 1, 'bed': 1, 'desk': 1, 'cabinet': 2,
+                         'shelf': 1, 'lamp': 2, 'plant': 2, 'television': 1, 'clock': 1, 'vase': 1},
+              'hdris': {'indoor': 2},
+          }
+          done = []
+          for kind, words in WANT.items():
+              assets = json.loads(get('https://api.polyhaven.com/assets?type=' + kind))
+              ranked = sorted(assets, key=lambda a: -assets[a].get('download_count', 0))
+              for word, n in words.items():
+                  hits = []
+                  for a in ranked:
+                      m = assets[a]
+                      text = ' '.join([a, m.get('name', '')] + m.get('tags', []) + m.get('categories', [])).lower().replace('_', ' ')
+                      if word.replace('_', ' ') in text and a not in done:
+                          hits.append(a)
+                  got = 0
+                  for a in hits:
+                      if got == n: break
+                      try:
+                          f = json.loads(get('https://api.polyhaven.com/files/' + a))
+                          base = f'aset/{kind}/{a}'
+                          if kind == 'textures':
+                              for key in ('Diffuse', 'nor_gl', 'Rough'):
+                                  if key in f:
+                                      save(f[key]['1k']['jpg']['url'], f'{base}/{key}.jpg')
+                          elif kind == 'hdris':
+                              save(f['hdri']['1k']['hdr']['url'], base + '.hdr')
+                          else:
+                              g = f['gltf']['1k']['gltf']
+                              save(g['url'], f'{base}/{a}.gltf')
+                              for rel, info in g.get('include', {}).items():
+                                  save(info['url'], f'{base}/{rel}')
+                          done.append(a); got += 1
+                          print('OK', kind, word, a)
+                      except Exception as e:
+                          print('LEWATI', a, e)
+                  if got < n: print('KURANG', kind, word, got, 'dari', n)
+          open('aset/daftar.txt', 'w').write('\n'.join(done))
+          total = sum(os.path.getsize(os.path.join(r, x)) for r, _, fs in os.walk('aset') for x in fs)
+          print(len(done), 'aset,', round(total / 1e6, 1), 'MB')
+          assert done, 'tidak ada aset yang terunduh'
+          PY
+          python3 ambil.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aset-polyhaven
+          path: aset/
